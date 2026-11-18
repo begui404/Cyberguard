@@ -1,0 +1,69 @@
+
+name: Build CyberGuard for Windows
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Download repository
+        uses: actions/checkout@v4
+
+      - name: Extract CyberGuard source
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem -Path . -Filter "CyberGuard-Desktop-0.2.1-source-offline*.zip" -Recurse | Select-Object -First 1
+          if (-not $zip) {
+            throw "CyberGuard ZIP archive not found"
+          }
+          Expand-Archive -Path $zip.FullName -DestinationPath "$env:GITHUB_WORKSPACE/source" -Force
+
+      - name: Find project directory
+        shell: pwsh
+        run: |
+          $config = Get-ChildItem "$env:GITHUB_WORKSPACE/source" -Filter "tauri.conf.json" -Recurse | Select-Object -First 1
+          if (-not $config) {
+            throw "tauri.conf.json not found"
+          }
+          $project = $config.Directory.FullName
+          if ($config.Directory.Name -eq "src-tauri") {
+            $project = $config.Directory.Parent.FullName
+          }
+          Add-Content $env:GITHUB_ENV "PROJECT_DIR=$project"
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install frontend dependencies
+        shell: pwsh
+        run: |
+          if (Test-Path "package-lock.json") {
+            npm ci
+          } elseif (Test-Path "package.json") {
+            npm install
+          }
+        working-directory: ${{ env.PROJECT_DIR }}
+
+      - name: Install Tauri CLI
+        run: cargo install tauri-cli --locked
+
+      - name: Build CyberGuard
+        run: cargo tauri build
+        working-directory: ${{ env.PROJECT_DIR }}
+
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: CyberGuard-Windows
+          path: |
+            **/target/release/bundle/**/*.exe
+            **/target/release/bundle/**/*.msi
+          if-no-files-found: error
