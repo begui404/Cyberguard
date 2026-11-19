@@ -16,22 +16,28 @@ jobs:
         shell: pwsh
         run: |
           $zip = Get-ChildItem -Path . -Filter "CyberGuard-Desktop-0.2.1-source-offline*.zip" -Recurse | Select-Object -First 1
+
           if (-not $zip) {
             throw "CyberGuard ZIP archive not found"
           }
+
           Expand-Archive -Path $zip.FullName -DestinationPath "$env:GITHUB_WORKSPACE/source" -Force
 
       - name: Find project directory
         shell: pwsh
         run: |
           $config = Get-ChildItem "$env:GITHUB_WORKSPACE/source" -Filter "tauri.conf.json" -Recurse | Select-Object -First 1
+
           if (-not $config) {
             throw "tauri.conf.json not found"
           }
+
           $project = $config.Directory.FullName
+
           if ($config.Directory.Name -eq "src-tauri") {
             $project = $config.Directory.Parent.FullName
           }
+
           Add-Content $env:GITHUB_ENV "PROJECT_DIR=$project"
 
       - name: Install Rust
@@ -54,6 +60,42 @@ jobs:
 
       - name: Install Tauri CLI
         run: cargo install tauri-cli --locked
+
+      - name: Generate Windows icon
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+
+          $iconDir = Join-Path $env:PROJECT_DIR "src-tauri\icons"
+          New-Item -ItemType Directory -Force -Path $iconDir | Out-Null
+
+          $bitmap = New-Object System.Drawing.Bitmap(256, 256)
+          $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+
+          $graphics.Clear([System.Drawing.Color]::FromArgb(10, 20, 40))
+
+          $pen = New-Object System.Drawing.Pen(
+            [System.Drawing.Color]::FromArgb(0, 210, 255), 14
+          )
+
+          $graphics.DrawRectangle($pen, 20, 20, 216, 216)
+          $graphics.DrawLine($pen, 70, 130, 110, 170)
+          $graphics.DrawLine($pen, 110, 170, 190, 80)
+
+          $handle = $bitmap.GetHicon()
+          $icon = [System.Drawing.Icon]::FromHandle($handle)
+
+          $stream = [System.IO.File]::Create(
+            (Join-Path $iconDir "icon.ico")
+          )
+
+          $icon.Save($stream)
+
+          $stream.Dispose()
+          $icon.Dispose()
+          $pen.Dispose()
+          $graphics.Dispose()
+          $bitmap.Dispose()
 
       - name: Build CyberGuard
         run: cargo tauri build
